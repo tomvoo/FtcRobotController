@@ -106,6 +106,14 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
         driveForward(42);
     }
 
+    protected void runWaitandShootAuto() {
+        waitSeconds(10);
+        shoot(5);
+        driveBackward(12);
+        turnLeft(90);
+        driveForward(42);
+    }
+
     /**
      * Which routine this OpMode runs. BioBuzzStarterbotAutoIMUParkingMecanum overrides this to
      * run runParkingStartAuto() instead. Students don't need to change this.
