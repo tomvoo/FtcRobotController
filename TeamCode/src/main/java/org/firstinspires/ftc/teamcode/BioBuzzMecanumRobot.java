@@ -43,6 +43,12 @@ public class BioBuzzMecanumRobot {
     public static double shooterD = 0.0;
     public static double shooterF = 12.5;
 
+    /*
+     * Ball blocker servo endpoints (live-tunable on FTC Dashboard under BioBuzzMecanumRobot).
+     * To minimize servo travel time during rapid cadence modulation, test incrementing
+     * ballBlockerOpenPosition upward toward ballBlockerClosePosition (e.g., 0.42..0.52) on the
+     * robot while verifying Nectar balls still clear smoothly without jamming.
+     */
     public static double ballBlockerOpenPosition = 0.33;
     public static double ballBlockerClosePosition = 0.63;
 

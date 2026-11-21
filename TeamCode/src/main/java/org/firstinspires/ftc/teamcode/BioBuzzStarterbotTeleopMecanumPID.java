@@ -4,19 +4,21 @@ import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import com.qualcomm.robotcore.util.Range;
 
 /**
- * Mecanum TeleOp powered by {@link BioBuzzMecanumRobotPID} for live tuning of the custom shooter
- * PID + feedforward controller on FTC Dashboard (under {@code BioBuzzMecanumRobotPID} config).
+ * Mecanum TeleOp powered by {@link BioBuzzMecanumRobotPID} and {@link ShooterFeederCadence} for
+ * live tuning of the bang-bang + feedforward + gentle PID velocity controller and ball-blocker
+ * cadence modulation on FTC Dashboard (under {@code BioBuzzMecanumRobotPID},
+ * {@code ShooterFeederCadence}, and {@code BioBuzzMecanumRobot} configs).
  *
  * <p>Controls match {@link BioBuzzStarterbotTeleopMecanum}:
  * <ul>
  *   <li>Left Stick Y / X: Forward/back and strafe</li>
  *   <li>Right Stick X: Rotate</li>
- *   <li>Right Trigger / Left Trigger: Sticky intake forward / reverse (stays on once triggered)</li>
- *   <li>Right Bumper: High/main launcher + open blocker + feed when at speed</li>
- *   <li>Left Bumper: Pollen/low launcher + open blocker + feed when at speed</li>
+ *   <li>Right Trigger / Left Trigger: Sticky base intake forward / reverse (preserved across shots)</li>
+ *   <li>Right Bumper: High/main launcher + modulated ball blocker &amp; cadence feeding</li>
+ *   <li>Left Bumper: Pollen/low launcher + modulated ball blocker &amp; cadence feeding</li>
+ *   <li>X Button: Toggle flower wedge up / down</li>
  * </ul>
  */
 @TeleOp(name = "Mec BioBuzz StarterBot Teleop (Custom PID)", group = "StarterBot")
@@ -24,7 +26,7 @@ public class BioBuzzStarterbotTeleopMecanumPID extends OpMode {
 
     private final BioBuzzMecanumRobotPID robot = new BioBuzzMecanumRobotPID(true);
 
-    private double intakePower = 0.0;
+    private double baseIntakePower = 0.0;
     private long lastLoopNs = 0L;
     private double loopMs = 0.0;
     private double avgLoopMs = 0.0;
@@ -37,16 +39,17 @@ public class BioBuzzStarterbotTeleopMecanumPID extends OpMode {
     @Override
     public void init() {
         robot.init(hardwareMap);
-        intakePower = 0.0;
+        baseIntakePower = 0.0;
 
         telemetry = new MultipleTelemetry(telemetry, FtcDashboard.getInstance().getTelemetry());
-        telemetry.addData("Status", "Initialized (Custom Shooter PID)");
+        telemetry.addData("Status", "Initialized (Custom Shooter PID + Cadence)");
         telemetry.update();
     }
 
     @Override
     public void start() {
-        intakePower = 0.0;
+        baseIntakePower = 0.0;
+        robot.getFeederCadence().reset();
         robot.spinUpLauncher();
         lastLoopNs = System.nanoTime();
         loopMs = 0.0;
@@ -66,21 +69,19 @@ public class BioBuzzStarterbotTeleopMecanumPID extends OpMode {
 
         robot.mecanumDrive(-gamepad1.left_stick_y, gamepad1.left_stick_x, gamepad1.right_stick_x);
 
-        // Intake starts off, and once triggered it stays on (matches BioBuzzStarterbotTeleopMecanum).
+        // Sticky base intake: stays at last trigger direction without being overwritten by shooting.
         if (gamepad1.right_trigger != 0) {
-            intakePower = 1.0;
+            baseIntakePower = 1.0;
         } else if (gamepad1.left_trigger != 0) {
-            intakePower = -1.0;
+            baseIntakePower = -1.0;
         }
 
-        if (gamepad1.right_bumper) {
+        boolean shootMain = gamepad1.right_bumper;
+        boolean shootPollen = !shootMain && gamepad1.left_bumper;
+        if (shootMain) {
             robot.spinUpLauncher();
-            robot.openBallBlocker();
-        } else if (gamepad1.left_bumper) {
+        } else if (shootPollen) {
             robot.spinUpPollenLauncher();
-            robot.openBallBlocker();
-        } else {
-            robot.closeBallBlocker();
         }
 
         if (gamepad1.x && !prevXbutton) {
@@ -95,23 +96,29 @@ public class BioBuzzStarterbotTeleopMecanumPID extends OpMode {
 
         robot.update();
 
-        if (gamepad1.right_bumper && robot.isLauncherAtSpeed()) {
-            robot.setWindmillPower(1.0);
-            intakePower = Range.clip(intakePower + 1.0, -1.0, 1.0);
-        } else if (gamepad1.left_bumper && robot.isPollenLauncherAtSpeed()) {
-            robot.setWindmillPower(1.0);
-            intakePower = Range.clip(intakePower + 1.0, -1.0, 1.0);
-        } else {
-            robot.setWindmillPower(0.0);
-        }
+        boolean shootRequested = shootMain || shootPollen;
+        boolean launcherReady = (shootMain && robot.isLauncherAtSpeed())
+                || (shootPollen && robot.isPollenLauncherAtSpeed());
+        ShooterFeederCadence.State feedState =
+                robot.updateFeeder(shootRequested, launcherReady, baseIntakePower);
+        double commandedIntakePower = robot.getFeederCadence().getIntakePower(baseIntakePower);
 
-        robot.setIntakePower(Range.clip(intakePower, -1.0, 1.0));
+        double targetVelocity = robot.getLauncherTargetVelocity();
+        double launcherVelocity = robot.getLauncherVelocity();
 
-        telemetry.addData("target_velocity", robot.getLauncherTargetVelocity());
-        telemetry.addData("launcher_velocity", robot.getLauncherVelocity());
+        telemetry.addData("target_velocity", targetVelocity);
+        telemetry.addData("launcher_velocity", launcherVelocity);
+        telemetry.addData("velocity_error", targetVelocity - launcherVelocity);
         telemetry.addData("launcher_power", robot.getLauncherPower());
         telemetry.addData("battery_voltage", robot.getBatteryVoltage());
-        telemetry.addData("intake_power", intakePower);
+        telemetry.addData("bang_bang", robot.isBangBangActive());
+        telemetry.addData("in_band", robot.isInSpeedBand());
+        telemetry.addData("settled", robot.isLauncherSettled());
+        telemetry.addData("feed_state", feedState.name());
+        telemetry.addData("blocker_open", robot.getFeederCadence().shouldOpenBlocker());
+        telemetry.addData("ball_blocker_open_pos", BioBuzzMecanumRobot.ballBlockerOpenPosition);
+        telemetry.addData("intake_power", commandedIntakePower);
+        telemetry.addData("base_intake_power", baseIntakePower);
         telemetry.addData("Motors", "LF(%.2f) RF(%.2f) LB(%.2f) RB(%.2f)",
                 robot.getLeftFrontPower(), robot.getRightFrontPower(),
                 robot.getLeftBackPower(), robot.getRightBackPower());

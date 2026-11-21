@@ -341,6 +341,9 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
         currentStep = "Spinning up launcher";
         spinUpLauncher();
         robot.closeBallBlocker();
+        if (robot instanceof BioBuzzMecanumRobotPID) {
+            ((BioBuzzMecanumRobotPID) robot).getFeederCadence().reset();
+        }
         stepTimer.reset();
         while (opModeIsActive()
                 && !robot.isPollenLauncherAtSpeed()
@@ -351,17 +354,33 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
         currentStep = String.format("Shooting %.1f s", seconds);
         stepTimer.reset();
         while (opModeIsActive() && stepTimer.seconds() < seconds) {
-            if (robot.isPollenLauncherAtSpeed()) {
-                robot.openBallBlocker();
-                robot.setWindmillPower(1);
-                robot.setIntakePower(0.5);
+            if (robot instanceof BioBuzzMecanumRobotPID) {
+                BioBuzzMecanumRobotPID pidRobot = (BioBuzzMecanumRobotPID) robot;
+                pidRobot.update();
+                ShooterFeederCadence.State feedState =
+                        pidRobot.updateFeeder(true, pidRobot.isPollenLauncherAtSpeed(), 0.0);
+                telemetry.addData("Feed state", feedState.name());
+                telemetry.addData("Blocker open", pidRobot.getFeederCadence().shouldOpenBlocker());
+                telemetry.addData("Bang-bang", pidRobot.isBangBangActive());
+                telemetry.addData("Settled", pidRobot.isLauncherSettled());
+                showStatus(false);
             } else {
-                robot.setWindmillPower(0);
-                robot.setIntakePower(0);
+                if (robot.isPollenLauncherAtSpeed()) {
+                    robot.openBallBlocker();
+                    robot.setWindmillPower(1);
+                    robot.setIntakePower(0.5);
+                } else {
+                    robot.closeBallBlocker();
+                    robot.setWindmillPower(0);
+                    robot.setIntakePower(ShooterFeederCadence.RECOVER_INTAKE_POWER);
+                }
+                showStatus();
             }
-            showStatus();
         }
 
+        if (robot instanceof BioBuzzMecanumRobotPID) {
+            ((BioBuzzMecanumRobotPID) robot).getFeederCadence().reset();
+        }
         robot.closeBallBlocker();
         robot.setWindmillPower(0);
         robot.setIntakePower(0);
@@ -571,7 +590,13 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
     }
 
     private void showStatus() {
-        robot.update();
+        showStatus(true);
+    }
+
+    private void showStatus(boolean updateRobot) {
+        if (updateRobot) {
+            robot.update();
+        }
         telemetry.addData("Start position", startPositionName());
         telemetry.addData("Step", currentStep);
         telemetry.addData("Time", "%.1f s", runtime.seconds());
