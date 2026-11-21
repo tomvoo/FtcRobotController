@@ -116,6 +116,8 @@ public class BioBuzzStarterbotAutoMecanum extends LinearOpMode {
     static final double LAUNCHER_SPINUP_TIMEOUT_SEC = 3.0;
 
     static final double INTAKE_POWER = 1.0;
+    static final double DRIVE_STARTUP_GRACE_SEC = 0.05;
+    static final int TARGET_TOLERANCE_TICKS = 5;
 
     static final double COUNTS_PER_INCH =
             (COUNTS_PER_MOTOR_REV * DRIVE_GEAR_REDUCTION) / (WHEEL_DIAMETER_INCHES * Math.PI)
@@ -326,10 +328,16 @@ public class BioBuzzStarterbotAutoMecanum extends LinearOpMode {
                               double countsPerInch) {
         if (!opModeIsActive()) return;
 
-        int lfTarget = robot.getLeftFrontPosition() + (int) Math.round(lfInches * countsPerInch);
-        int rfTarget = robot.getRightFrontPosition() + (int) Math.round(rfInches * countsPerInch);
-        int lbTarget = robot.getLeftBackPosition() + (int) Math.round(lbInches * countsPerInch);
-        int rbTarget = robot.getRightBackPosition() + (int) Math.round(rbInches * countsPerInch);
+        int lfMove = (int) Math.round(lfInches * countsPerInch);
+        int rfMove = (int) Math.round(rfInches * countsPerInch);
+        int lbMove = (int) Math.round(lbInches * countsPerInch);
+        int rbMove = (int) Math.round(rbInches * countsPerInch);
+
+        robot.clearBulkCache();
+        int lfTarget = robot.getLeftFrontPosition() + lfMove;
+        int rfTarget = robot.getRightFrontPosition() + rfMove;
+        int lbTarget = robot.getLeftBackPosition() + lbMove;
+        int rbTarget = robot.getRightBackPosition() + rbMove;
 
         robot.startDriveToPosition(lfTarget, rfTarget, lbTarget, rbTarget, speed);
 
@@ -338,11 +346,18 @@ public class BioBuzzStarterbotAutoMecanum extends LinearOpMode {
                 Math.max(Math.abs(lfInches), Math.abs(rfInches)),
                 Math.max(Math.abs(lbInches), Math.abs(rbInches)));
         double timeoutSec = 2.0 + maxInches / 10.0;
+        int maxMoveTicks = Math.max(
+                Math.max(Math.abs(lfMove), Math.abs(rfMove)),
+                Math.max(Math.abs(lbMove), Math.abs(rbMove)));
+        boolean hasMove = maxMoveTicks > TARGET_TOLERANCE_TICKS;
 
         stepTimer.reset();
-        while (opModeIsActive()
-                && robot.isDriveBusy()
-                && stepTimer.seconds() < timeoutSec) {
+        while (opModeIsActive() && stepTimer.seconds() < timeoutSec) {
+            robot.clearBulkCache();
+            boolean busy = robot.isDriveBusy();
+            if (!busy && !(hasMove && stepTimer.seconds() < DRIVE_STARTUP_GRACE_SEC)) {
+                break;
+            }
             telemetry.addData("LF/RF target / pos", "%d/%d  %d/%d",
                     lfTarget, robot.getLeftFrontPosition(),
                     rfTarget, robot.getRightFrontPosition());

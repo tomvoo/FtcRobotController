@@ -210,6 +210,7 @@ public class BioBuzzMecanumRobot {
         rightFrontDrive.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         leftBackDrive.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         rightBackDrive.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        clearBulkCache();
     }
 
     public int getLeftFrontPosition() {
@@ -245,6 +246,10 @@ public class BioBuzzMecanumRobot {
 
         double s = Math.abs(speed);
         setDrivePowers(s, s, s, s);
+
+        // Write commands do not invalidate LynxModule bulk caches; clear so the first isDriveBusy()
+        // check reads fresh motor status after the new target positions are latched.
+        clearBulkCache();
     }
 
     public boolean isDriveBusy() {
@@ -260,6 +265,7 @@ public class BioBuzzMecanumRobot {
         rightFrontDrive.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         leftBackDrive.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         rightBackDrive.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        clearBulkCache();
     }
 
     // =========================================================================================
@@ -327,6 +333,13 @@ public class BioBuzzMecanumRobot {
 
     public void setFlowerWedgeDownPosition() {
         flowerWedge.setPosition(flowerWedgeDownPosition);
+    }
+
+    /**
+     * Clears any cached hub bulk-read data. Overridden by subclasses (such as
+     * {@link BioBuzzMecanumRobotPID}) that enable {@code LynxModule} bulk caching.
+     */
+    public void clearBulkCache() {
     }
 
     /**

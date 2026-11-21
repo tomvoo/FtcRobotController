@@ -103,7 +103,8 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
         launcherPID.reset();
     }
 
-    /** Clears all hub bulk caches when running in {@link LynxModule.BulkCachingMode#MANUAL}. */
+    /** Clears all hub bulk caches (used in {@code MANUAL} loops and around {@code RUN_TO_POSITION} transitions). */
+    @Override
     public void clearBulkCache() {
         if (hubs == null) {
             return;

@@ -167,6 +167,8 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
     static final double LAUNCHER_SPINUP_TIMEOUT_SEC = 3.0;
     static final double INTAKE_POWER = 1.0;
+    static final double DRIVE_STARTUP_GRACE_SEC = 0.05;
+    static final int TARGET_TOLERANCE_TICKS = 5;
 
     private double countsPerInch() {
         return (COUNTS_PER_MOTOR_REV * DRIVE_GEAR_REDUCTION) / (WHEEL_DIAMETER_INCHES * Math.PI)
@@ -469,6 +471,8 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
         speed = Math.abs(speed);
         int move = (int) Math.round(inches * countsPerInch());
+
+        robot.clearBulkCache();
         int lfTarget = robot.getLeftFrontPosition() + move;
         int rfTarget = robot.getRightFrontPosition() + move;
         int lbTarget = robot.getLeftBackPosition() + move;
@@ -478,10 +482,14 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
         // Timeout: 2 seconds plus 1 second per 10 inches of travel.
         double timeoutSec = 2.0 + Math.abs(inches) / 10.0;
+        boolean hasMove = Math.abs(move) > TARGET_TOLERANCE_TICKS;
         stepTimer.reset();
-        while (opModeIsActive()
-                && robot.isDriveBusy()
-                && stepTimer.seconds() < timeoutSec) {
+        while (opModeIsActive() && stepTimer.seconds() < timeoutSec) {
+            robot.clearBulkCache();
+            boolean busy = robot.isDriveBusy();
+            if (!busy && !(hasMove && stepTimer.seconds() < DRIVE_STARTUP_GRACE_SEC)) {
+                break;
+            }
 
             double error = targetHeading - getHeading();
             // Cap steering correction at half drive speed so no wheel stops or reverses.
@@ -516,6 +524,8 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
         speed = Math.abs(speed);
         int move = (int) Math.round(inches * strafeCountsPerInch());
+
+        robot.clearBulkCache();
         int lfTarget = robot.getLeftFrontPosition() + move;
         int rfTarget = robot.getRightFrontPosition() - move;
         int lbTarget = robot.getLeftBackPosition() - move;
@@ -525,10 +535,14 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
         // Timeout: 2 seconds plus 1 second per 10 inches of travel.
         double timeoutSec = 2.0 + Math.abs(inches) / 10.0;
+        boolean hasMove = Math.abs(move) > TARGET_TOLERANCE_TICKS;
         stepTimer.reset();
-        while (opModeIsActive()
-                && robot.isDriveBusy()
-                && stepTimer.seconds() < timeoutSec) {
+        while (opModeIsActive() && stepTimer.seconds() < timeoutSec) {
+            robot.clearBulkCache();
+            boolean busy = robot.isDriveBusy();
+            if (!busy && !(hasMove && stepTimer.seconds() < DRIVE_STARTUP_GRACE_SEC)) {
+                break;
+            }
 
             double error = targetHeading - getHeading();
             double steer = Range.clip(error * STRAFE_HEADING_GAIN, -speed / 2, speed / 2);
