@@ -49,8 +49,8 @@ public class BioBuzzMecanumRobot {
      * ballBlockerOpenPosition upward toward ballBlockerClosePosition (e.g., 0.42..0.52) on the
      * robot while verifying Nectar balls still clear smoothly without jamming.
      */
-    public static double ballBlockerOpenPosition = 0.33;
-    public static double ballBlockerClosePosition = 0.63;
+    public static double ballBlockerOpenPosition = 0.5;
+    public static double ballBlockerClosePosition = 0.71;
 
     public static double flowerWedgeUpPosition = 0.11;
 
