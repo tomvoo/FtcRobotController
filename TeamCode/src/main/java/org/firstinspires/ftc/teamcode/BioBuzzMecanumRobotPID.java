@@ -45,7 +45,7 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
     public static double kI = 0.0;
     public static double kD = 0.0;
     public static double kV = 0.00038;
-    public static double kS = 0.05;
+    public static double kS = 0.1;
     public static double NOMINAL_VOLTAGE = 12.0;
     public static double VOLTAGE_READ_INTERVAL_MS = 200.0;
 
@@ -106,6 +106,9 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
     protected void initLauncher(HardwareMap hardwareMap) {
         launcher.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         launcher.setPower(0.0);
+
+        launcher2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        launcher2.setPower(0.0);
 
         if (hardwareMap.voltageSensor.iterator().hasNext()) {
             batteryVoltageSensor = hardwareMap.voltageSensor.iterator().next();
@@ -210,6 +213,7 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
 
         if (launcherTarget > 0.0 || lastSentPower != 0.0) {
             launcher.setPower(launcherPower);
+            launcher2.setPower(launcherPower);
             lastSentPower = launcherPower;
         }
         lastUpdateNs = now;
@@ -264,6 +268,7 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
         launcherPID.reset();
         if (launcher != null) {
             launcher.setPower(0.0);
+            launcher2.setPower(0.0);
         }
         lastSentPower = 0.0;
     }

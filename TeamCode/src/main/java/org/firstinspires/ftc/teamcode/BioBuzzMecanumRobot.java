@@ -32,8 +32,8 @@ public class BioBuzzMecanumRobot {
      * Launcher velocities, in encoder ticks per second (28 ticks/rev -> RPM = value / 28 * 60).
      * Shared across TeleOp and Autonomous Mecanum OpModes.
      */
-    public static int LAUNCHER_TARGET_VELOCITY = 1340; // 2678 RPM
-    public static int LAUNCHER_MIN_VELOCITY = 1320;    // 2571 RPM
+    public static int LAUNCHER_TARGET_VELOCITY = 1260; // 2678 RPM
+    public static int LAUNCHER_MIN_VELOCITY = 1200;    // 2571 RPM
 
     public static int POLLEN_TARGET_VELOCITY = 1250;
     public static int POLLEN_MIN_VELOCITY = 1225;
@@ -61,6 +61,7 @@ public class BioBuzzMecanumRobot {
     private DcMotor leftBackDrive = null;
     private DcMotor rightBackDrive = null;
     protected DcMotorEx launcher = null;
+    protected DcMotorEx launcher2 = null;
     private DcMotor intake = null;
     private CRServo leftIntakeServo = null;
     private CRServo rightIntakeServo = null;
@@ -88,6 +89,7 @@ public class BioBuzzMecanumRobot {
         rightBackDrive = hardwareMap.get(DcMotor.class, "right_back_drive");
         intake = hardwareMap.get(DcMotor.class, "intake");
         launcher = hardwareMap.get(DcMotorEx.class, "launcher");
+        launcher2 = hardwareMap.get(DcMotorEx.class, "launcher2");
         windmillServo = hardwareMap.get(CRServo.class, "windmillServo");
         leftIntakeServo = hardwareMap.get(CRServo.class, "left_intake_servo");
         rightIntakeServo = hardwareMap.get(CRServo.class, "right_intake_servo");
