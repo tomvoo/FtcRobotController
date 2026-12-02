@@ -47,7 +47,9 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
     public static double kV = 0.00038;
     public static double kS = 0.1;
     public static double NOMINAL_VOLTAGE = 12.0;
-    public static double VOLTAGE_READ_INTERVAL_MS = 200.0;
+    public static double VOLTAGE_READ_INTERVAL_MS = 100.0;
+    /** Low-pass EMA time constant (ms) for voltage compensation. Set <= 0 for unfiltered reads. */
+    public static double VOLTAGE_FILTER_TAU_MS = 1500.0;
 
     /** Velocity error (ticks/sec) above which full 1.0 bang-bang recovery engages. Set <= 0 to disable. */
     public static double BANG_BANG_THRESHOLD = 70.0;
@@ -60,6 +62,8 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
     public static double SETTLE_TIME_MS = 45.0;
 
     private static final long AUTO_TICK_STALE_NS = 2_000_000L;
+    private static final double MIN_VALID_VOLTAGE = 7.0;
+    private static final double MAX_VALID_VOLTAGE = 16.0;
 
     private final boolean manualBulkCaching;
     private final PIDController launcherPID = new PIDController(kP, kI, kD);
@@ -73,6 +77,7 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
     private double launcherPower = 0.0;
     private double lastSentPower = Double.NaN;
     private double batteryVoltage = NOMINAL_VOLTAGE;
+    private double rawBatteryVoltage = NOMINAL_VOLTAGE;
     private long lastVoltageReadNs = 0L;
     private long lastUpdateNs = 0L;
     private long lastCacheClearNs = 0L;
@@ -110,11 +115,15 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
         launcher2.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         launcher2.setPower(0.0);
 
-        if (hardwareMap.voltageSensor.iterator().hasNext()) {
-            batteryVoltageSensor = hardwareMap.voltageSensor.iterator().next();
-            batteryVoltage = batteryVoltageSensor.getVoltage();
+        batteryVoltageSensor = selectLauncherVoltageSensor(hardwareMap);
+        double initialVoltage = (batteryVoltageSensor != null)
+                ? batteryVoltageSensor.getVoltage()
+                : NOMINAL_VOLTAGE;
+        if (isValidVoltage(initialVoltage)) {
+            rawBatteryVoltage = initialVoltage;
+            batteryVoltage = initialVoltage;
         } else {
-            batteryVoltageSensor = null;
+            rawBatteryVoltage = NOMINAL_VOLTAGE;
             batteryVoltage = NOMINAL_VOLTAGE;
         }
         lastVoltageReadNs = System.nanoTime();
@@ -164,10 +173,27 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
         }
 
         launcherVelocity = launcher.getVelocity();
+        boolean inBangBang = launcherTarget > 0.0
+                && BANG_BANG_THRESHOLD > 0.0
+                && (launcherTarget - launcherVelocity) > BANG_BANG_THRESHOLD;
 
-        if (batteryVoltageSensor != null && (now - lastVoltageReadNs) > VOLTAGE_READ_INTERVAL_MS * 1e6) {
-            batteryVoltage = batteryVoltageSensor.getVoltage();
+        if (!inBangBang && batteryVoltageSensor != null
+                && (now - lastVoltageReadNs) >= VOLTAGE_READ_INTERVAL_MS * 1e6) {
+            double dtMs = (now - lastVoltageReadNs) / 1e6;
+            double sample = batteryVoltageSensor.getVoltage();
             lastVoltageReadNs = now;
+            if (isValidVoltage(sample)) {
+                rawBatteryVoltage = sample;
+                if (VOLTAGE_FILTER_TAU_MS <= 0.0) {
+                    batteryVoltage = sample;
+                } else {
+                    // Cap dt so a single read after bang-bang or a pause cannot jump the filter.
+                    double maxDtMs = VOLTAGE_READ_INTERVAL_MS > 0.0 ? VOLTAGE_READ_INTERVAL_MS : 100.0;
+                    double effectiveDtMs = Math.min(Math.max(dtMs, 0.0), maxDtMs);
+                    double alpha = 1.0 - Math.exp(-effectiveDtMs / VOLTAGE_FILTER_TAU_MS);
+                    batteryVoltage += alpha * (sample - batteryVoltage);
+                }
+            }
         }
 
         launcherPID.setPID(kP, kI, kD);
@@ -180,8 +206,7 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
             inBandSinceNs = 0L;
             launcherPID.reset();
         } else {
-            double error = launcherTarget - launcherVelocity;
-            if (BANG_BANG_THRESHOLD > 0.0 && error > BANG_BANG_THRESHOLD) {
+            if (inBangBang) {
                 bangBangActive = true;
                 launcherPower = 1.0;
                 // Clear PID error history during bang-bang so exiting into the hold zone has zero windup.
@@ -190,7 +215,7 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
                 bangBangActive = false;
                 double feedforward = kS + kV * launcherTarget;
                 double feedback = launcherPID.calculate(launcherVelocity, launcherTarget);
-                double voltageComp = NOMINAL_VOLTAGE / Math.max(batteryVoltage, 1.0);
+                double voltageComp = NOMINAL_VOLTAGE / Math.max(batteryVoltage, MIN_VALID_VOLTAGE);
                 // Coast-only [0.0, 1.0]: never reverse-drive the flywheel to slow down.
                 launcherPower = Range.clip((feedforward + feedback) * voltageComp, 0.0, 1.0);
             }
@@ -367,5 +392,31 @@ public class BioBuzzMecanumRobotPID extends BioBuzzMecanumRobot {
 
     public double getBatteryVoltage() {
         return batteryVoltage;
+    }
+
+    public double getRawBatteryVoltage() {
+        return rawBatteryVoltage;
+    }
+
+    private VoltageSensor selectLauncherVoltageSensor(HardwareMap hardwareMap) {
+        String launcherConn = (launcher != null && launcher.getController() != null)
+                ? launcher.getController().getConnectionInfo()
+                : null;
+        VoltageSensor fallback = null;
+        for (VoltageSensor sensor : hardwareMap.voltageSensor) {
+            if (fallback == null) {
+                fallback = sensor;
+            }
+            if (launcherConn != null && launcherConn.equals(sensor.getConnectionInfo())) {
+                return sensor;
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean isValidVoltage(double voltage) {
+        return !Double.isNaN(voltage)
+                && voltage >= MIN_VALID_VOLTAGE
+                && voltage <= MAX_VALID_VOLTAGE;
     }
 }

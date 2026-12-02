@@ -111,6 +111,7 @@ public class BioBuzzStarterbotTeleopMecanumPID extends OpMode {
         telemetry.addData("velocity_error", targetVelocity - launcherVelocity);
         telemetry.addData("launcher_power", robot.getLauncherPower());
         telemetry.addData("battery_voltage", robot.getBatteryVoltage());
+        telemetry.addData("battery_voltage_raw", robot.getRawBatteryVoltage());
         telemetry.addData("bang_bang", robot.isBangBangActive());
         telemetry.addData("in_band", robot.isInSpeedBand());
         telemetry.addData("settled", robot.isLauncherSettled());
