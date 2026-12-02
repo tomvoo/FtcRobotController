@@ -3,6 +3,9 @@ package org.firstinspires.ftc.teamcode;
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
+import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.limelightvision.LLResultTypes;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -12,21 +15,29 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
 /*
  * ============================================================================================
  *  BioBuzz StarterBot Autonomous  -  Mecanum IMU (gyro) version
  * ============================================================================================
  *
- *  TWO OPMODES, ONE FILE
- *  ---------------------
- *  The field is symmetric, so there is no red/blue choice. Instead there is one routine per
- *  STARTING POSITION, and each one shows up as its own OpMode on the Driver Station:
+ *  MULTIPLE OPMODES, ONE FILE
+ *  --------------------------
+ *  The field is symmetric, so there is no red/blue choice. Instead each routine shows up as
+ *  its own OpMode on the Driver Station:
  *
- *      "Mec BioBuzz IMU Auto - Shooting Start"  -> runs runShootingStartAuto()
- *      "Mec BioBuzz IMU Auto - Parking Start"   -> runs runParkingStartAuto()
+ *      "Mec BioBuzz IMU Auto - Shooting Start"             -> runs runShootingStartAuto()
+ *      "Mec BioBuzz IMU Auto - Shooting Start 12 Pollen"   -> runs runShootingStart12pollen()
+ *      "Mec BioBuzz IMU Auto - Solo Shooting Start"        -> runs runSoloShootingStart()
+ *      "Mec BioBuzz IMU Auto - Parking Start"              -> runs runParkingStartAuto()
+ *      "Mec BioBuzz IMU Auto - Parking Start 8 Pollen"     -> runs runParkingStart8pollen()
+ *      "Mec BioBuzz IMU Auto - Wait and Shoot"             -> runs runWaitandShootAuto()
  *
- *  Both routines live right below, so all auto editing happens in this one file.
- *  (BioBuzzStarterbotAutoIMUParkingMecanum.java only tells the Driver Station which routine to run.)
+ *  All routines live right below, so all auto editing happens in this one file.
+ *  (The subclass files only tell the Driver Station which routine to run.)
  *
  *  Same commands as BioBuzzStarterbotAutoMecanum, but turns, straight drives, and strafes use
  *  the Control Hub's built-in IMU to control the robot's heading instead of trusting only the
@@ -53,6 +64,11 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
  *                                      //   90 = quarter-turn left of start, -90 = right of start)
  *      intake(seconds);                // run the intake (motor + corner servos)
  *      shoot(seconds);                 // spin up the launcher, then feed for this many seconds
+ *      shootIfTagsDetected(seconds);   // check Limelight 3A for >= 2 tags (hive up); shoot if seen
+ *      waitForTags(timeoutSeconds);    // wait up to timeout for >= 2 distinct AprilTags
+ *      areTagsDetected();              // true when Limelight currently sees >= 2 distinct tags
+ *      dropFlowerWedge();              // lower the flower wedge servo and wait briefly to settle
+ *      raiseFlowerWedge();             // raise the flower wedge servo and wait briefly to settle
  *      spinUpLauncher();               // start the launcher early (e.g. while driving)
  *      stopLauncher();                 // turn the launcher off
  *      waitSeconds(seconds);           // do nothing for a bit
@@ -84,7 +100,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
     // =========================================================================================
-    //  AUTONOMOUS ROUTINES  -  The team edits these two methods.
+    //  AUTONOMOUS ROUTINES  -  The team edits these methods.
     // =========================================================================================
 
     /** Robot starts at the SHOOTING position. */
@@ -97,6 +113,120 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
         driveForward(70);
         turnLeft(90);
         driveForward(12);
+    }
+
+    /**
+     * Solo autonomous starting at the SHOOTING position: shoots preloaded pollen, picks up the
+     * near garden, crosses through the center to the far hive, shoots, picks up the far flower,
+     * shoots again, and parks on the far side.
+     *
+     * <p>NOTE: Center-crossing distances below are drafted from the field geometry in the other
+     * routines — verify and tune on the field before competition.
+     */
+    protected void runSoloShootingStart() {
+        // Shoot preloaded pollen at near hive
+        shoot(3);
+
+        // Pickup Garden
+        driveBackward(12);
+        strafeRight(51);
+        robot.setIntakePower(INTAKE_POWER);
+        driveForward(18);
+        driveBackward(18);
+        robot.setIntakePower(0);
+
+        // Go through center to the other side (DRAFT: verify distances on field)
+        strafeLeft(19);
+        turnRight(180);
+        driveForward(72);
+        strafeRight(32);
+        driveForward(12);
+
+        // Shoot other side (only if hive is up / >= 2 tags visible)
+        shootIfTagsDetected(3);
+
+        // Pickup far flower
+        driveBackward(12);
+        strafeLeft(12);
+        robot.setIntakePower(INTAKE_POWER);
+        dropFlowerWedge();
+        driveForward(12);
+        waitSeconds(0.5);
+        driveBackward(8);
+        raiseFlowerWedge();
+
+        // Shoot again (only if hive is up / >= 2 tags visible)
+        strafeLeft(12);
+        turnLeft(45);
+        shootIfTagsDetected(3);
+        robot.setIntakePower(0);
+
+        // Park on far side
+        turnRight(45);
+        strafeLeft(30);
+    }
+
+    protected void runParkingStart8pollen() {
+        // Wait up to 6 seconds for >= 2 distinct AprilTags (hive up); skip first shot if timed out
+        shootIfTagsDetected(3, 6.0);
+        driveBackward(12);
+        strafeLeft(12);
+        robot.setIntakePower(INTAKE_POWER);
+        dropFlowerWedge();
+        driveForward(12);
+        waitSeconds(0.5);
+        driveBackward(8);
+        raiseFlowerWedge();
+        strafeLeft(12);
+        turnLeft(45);
+        shoot(3);
+        turnRight(45);
+        strafeLeft(30);
+    }
+
+    protected void runShootingStart12pollen() {
+        shoot(3);
+
+        // Pickup Garden
+        driveBackward(12);
+        strafeRight(51);
+        robot.setIntakePower(INTAKE_POWER);
+        driveForward(18);
+
+        driveBackward(12);
+        strafeLeft(51);
+        driveForward(12);
+
+        // Shoot only if >= 2 distinct AprilTags are detected (hive up)
+        shootIfTagsDetected(3);
+        robot.setIntakePower(0);
+
+        // Drive to Flower
+        driveBackward(12);
+        strafeRight(32);
+        driveBackward(24);
+        turnRight(90);
+        dropFlowerWedge();
+        robot.setIntakePower(INTAKE_POWER);
+        driveForward(12);
+        waitSeconds(0.5);
+        driveBackward(1);
+        driveForward(1);
+
+        // Go to Scoring position 2
+        driveBackward(12);
+        raiseFlowerWedge();
+        turnLeft(90);
+        driveForward(32);
+        turnRight(45);
+        // Shoot only if >= 2 distinct AprilTags are detected (hive up)
+        shootIfTagsDetected(3);
+        robot.setIntakePower(0);
+
+        // Go Park!
+        turnLeft(45);
+        driveBackward(96);
+        strafeRight(12);
     }
 
     /** Robot starts at the PARKING position. */
@@ -151,6 +281,21 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
     public static double STRAFE_HEADING_GAIN = 0.03;
 
     // =========================================================================================
+    //  LIMELIGHT 3A & FLOWER WEDGE SETTINGS
+    // =========================================================================================
+
+    static final String LIMELIGHT_NAME = "limelight";
+    public static int LIMELIGHT_APRILTAG_PIPELINE = 0;
+    /** Minimum number of distinct AprilTag IDs visible to consider the hive UP. */
+    public static int MIN_TAGS_FOR_HIVE_UP = 2;
+    /** Maximum age (ms) of a Limelight result before treating it as stale. */
+    public static int LIMELIGHT_MAX_STALENESS_MS = 250;
+    /** Brief poll window (seconds) used by shootIfTagsDetected() to avoid single-frame dropouts. */
+    public static double TAG_CHECK_TIMEOUT_SEC = 0.5;
+    /** Time (seconds) to let the flower wedge servo reach its target position before driving. */
+    public static double FLOWER_WEDGE_SETTLE_SEC = 0.3;
+
+    // =========================================================================================
     //  ROBOT SETTINGS  -  same mechanical constants as BioBuzzStarterbotAutoMecanum.
     // =========================================================================================
 
@@ -161,9 +306,9 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
     public static double DRIVE_CORRECTION = 1.0;
     public static double STRAFE_CORRECTION = 1.1;
 
-    static final double DEFAULT_DRIVE_SPEED = 0.5;
-    static final double DEFAULT_STRAFE_SPEED = 0.5;
-    static final double DEFAULT_TURN_SPEED = 0.4;
+    static final double DEFAULT_DRIVE_SPEED = 0.75;
+    static final double DEFAULT_STRAFE_SPEED = 0.75;
+    static final double DEFAULT_TURN_SPEED = 0.6;
 
     static final double LAUNCHER_SPINUP_TIMEOUT_SEC = 3.0;
     static final double INTAKE_POWER = 1.0;
@@ -187,6 +332,7 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
     // Once custom shooter PID is tuned, swap to: new BioBuzzMecanumRobotPID()
     private final BioBuzzMecanumRobot robot = new BioBuzzMecanumRobotPID();
     private IMU imu;
+    private Limelight3A limelight;
 
     private final ElapsedTime runtime = new ElapsedTime();
     private final ElapsedTime stepTimer = new ElapsedTime();
@@ -205,25 +351,30 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
         initHardware();
 
-        while (opModeInInit()) {
-            telemetry.addData("START POSITION", startPositionName());
-            telemetry.addData("Heading", "%.1f deg  (turn robot LEFT by hand: should go UP)",
-                    imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES));
-            telemetry.addLine("Press START when ready");
-            telemetry.update();
+        try {
+            while (opModeInInit()) {
+                telemetry.addData("START POSITION", startPositionName());
+                telemetry.addData("Heading", "%.1f deg  (turn robot LEFT by hand: should go UP)",
+                        imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES));
+                addLimelightTelemetry();
+                telemetry.addLine("Press START when ready");
+                telemetry.update();
+            }
+
+            if (isStopRequested()) return;
+            runtime.reset();
+
+            // Whatever way the robot is pointing at START is heading 0.
+            resetHeading();
+
+            runRoutine();
+
+            stopEverything();
+            currentStep = "Done";
+            showStatus();
+        } finally {
+            stopEverything();
         }
-
-        if (isStopRequested()) return;
-        runtime.reset();
-
-        // Whatever way the robot is pointing at START is heading 0.
-        resetHeading();
-
-        runRoutine();
-
-        stopEverything();
-        currentStep = "Done";
-        showStatus();
     }
 
     private void initHardware() {
@@ -234,6 +385,13 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
         imu = hardwareMap.get(IMU.class, "imu");
         imu.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(LOGO_DIRECTION, USB_DIRECTION)));
         imu.resetYaw();
+
+        // Optional lookup so OpModes that don't use vision still run if the Limelight is unplugged.
+        limelight = hardwareMap.tryGet(Limelight3A.class, LIMELIGHT_NAME);
+        if (limelight != null) {
+            limelight.pipelineSwitch(LIMELIGHT_APRILTAG_PIPELINE);
+            limelight.start();
+        }
     }
 
     // =========================================================================================
@@ -390,10 +548,145 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
     /** Pause for a number of seconds. */
     public void waitSeconds(double seconds) {
         currentStep = String.format("Wait %.1f s", seconds);
+        pauseFor(seconds);
+    }
+
+    /** Lower the flower wedge servo and wait briefly for it to reach the down position. */
+    public void dropFlowerWedge() {
+        currentStep = "Drop flower wedge";
+        robot.setFlowerWedgeDownPosition();
+        if (FLOWER_WEDGE_SETTLE_SEC > 0) {
+            pauseFor(FLOWER_WEDGE_SETTLE_SEC);
+        } else {
+            showStatus();
+        }
+    }
+
+    /** Raise the flower wedge servo and wait briefly for it to reach the up position. */
+    public void raiseFlowerWedge() {
+        currentStep = "Raise flower wedge";
+        robot.setFlowerWedgeUpPosition();
+        if (FLOWER_WEDGE_SETTLE_SEC > 0) {
+            pauseFor(FLOWER_WEDGE_SETTLE_SEC);
+        } else {
+            showStatus();
+        }
+    }
+
+    /** True when the Limelight 3A currently sees at least MIN_TAGS_FOR_HIVE_UP distinct AprilTags. */
+    public boolean areTagsDetected() {
+        return getDetectedTagIds(0L).size() >= MIN_TAGS_FOR_HIVE_UP;
+    }
+
+    /**
+     * Wait up to {@code timeoutSeconds} for the Limelight 3A to see at least
+     * {@link #MIN_TAGS_FOR_HIVE_UP} distinct AprilTags (hive up). Returns true immediately once
+     * detected, or false if the timeout expires (or the Limelight is not configured).
+     */
+    public boolean waitForTags(double timeoutSeconds) {
+        currentStep = String.format("Wait for >= %d tags (%.1f s max)",
+                MIN_TAGS_FOR_HIVE_UP, timeoutSeconds);
+        if (limelight == null) {
+            showStatus();
+            return false;
+        }
+        long minTimestampMs = timeoutSeconds > 0.0 ? System.currentTimeMillis() : 0L;
+        stepTimer.reset();
+        while (opModeIsActive()) {
+            Set<Integer> tagIds = getDetectedTagIds(minTimestampMs);
+            if (tagIds.size() >= MIN_TAGS_FOR_HIVE_UP) {
+                telemetry.addData("Tags detected", "%d %s", tagIds.size(), tagIds);
+                showStatus();
+                return true;
+            }
+            if (stepTimer.seconds() >= timeoutSeconds) {
+                break;
+            }
+            showStatus();
+        }
+        return false;
+    }
+
+    /**
+     * Poll briefly (up to {@link #TAG_CHECK_TIMEOUT_SEC}) for at least
+     * {@link #MIN_TAGS_FOR_HIVE_UP} distinct AprilTags; shoot only if detected.
+     *
+     * @return true if tags were detected and {@link #shoot(double)} ran, false if skipped
+     */
+    public boolean shootIfTagsDetected(double shootSeconds) {
+        return shootIfTagsDetected(shootSeconds, TAG_CHECK_TIMEOUT_SEC);
+    }
+
+    /**
+     * Wait up to {@code checkTimeoutSeconds} for at least {@link #MIN_TAGS_FOR_HIVE_UP} distinct
+     * AprilTags; shoot immediately if detected, or skip shooting if the timeout expires.
+     *
+     * @return true if tags were detected and {@link #shoot(double)} ran, false if skipped
+     */
+    public boolean shootIfTagsDetected(double shootSeconds, double checkTimeoutSeconds) {
+        if (waitForTags(checkTimeoutSeconds)) {
+            shoot(shootSeconds);
+            return true;
+        }
+        currentStep = String.format("Skipped shoot (< %d tags)", MIN_TAGS_FOR_HIVE_UP);
+        showStatus();
+        return false;
+    }
+
+    private void pauseFor(double seconds) {
         stepTimer.reset();
         while (opModeIsActive() && stepTimer.seconds() < seconds) {
             showStatus();
         }
+    }
+
+    // =========================================================================================
+    //  LIMELIGHT HELPERS
+    // =========================================================================================
+
+    /**
+     * Returns the distinct AprilTag (fiducial) IDs in the latest fresh Limelight frame, or an
+     * empty set if the Limelight is absent, has no valid result, or the frame is stale/old.
+     */
+    private Set<Integer> getDetectedTagIds(long minControlHubTimestampMs) {
+        Set<Integer> tagIds = new HashSet<>();
+        if (limelight == null) {
+            return tagIds;
+        }
+        LLResult result = limelight.getLatestResult();
+        if (result == null || !result.isValid()) {
+            return tagIds;
+        }
+        if (result.getStaleness() > LIMELIGHT_MAX_STALENESS_MS) {
+            return tagIds;
+        }
+        if (minControlHubTimestampMs > 0L
+                && result.getControlHubTimeStamp() < minControlHubTimestampMs) {
+            return tagIds;
+        }
+        List<LLResultTypes.FiducialResult> fiducials = result.getFiducialResults();
+        if (fiducials != null) {
+            for (LLResultTypes.FiducialResult fiducial : fiducials) {
+                tagIds.add(fiducial.getFiducialId());
+            }
+        }
+        return tagIds;
+    }
+
+    private void addLimelightTelemetry() {
+        if (limelight == null) {
+            telemetry.addData("Limelight", "NOT FOUND (%s)", LIMELIGHT_NAME);
+            return;
+        }
+        LLResult result = limelight.getLatestResult();
+        if (result == null) {
+            telemetry.addData("Limelight", "No data yet (connected=%b)", limelight.isConnected());
+            return;
+        }
+        Set<Integer> tagIds = getDetectedTagIds(0L);
+        boolean hiveUp = tagIds.size() >= MIN_TAGS_FOR_HIVE_UP;
+        telemetry.addData("Limelight", "Tags: %d %s | Hive: %s (stale %d ms)",
+                tagIds.size(), tagIds, hiveUp ? "UP" : "DOWN", result.getStaleness());
     }
 
     // =========================================================================================
@@ -587,6 +880,9 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
 
     private void stopEverything() {
         robot.stopAll();
+        if (limelight != null) {
+            limelight.stop();
+        }
     }
 
     private void showStatus() {
@@ -602,6 +898,7 @@ public class  BioBuzzStarterbotAutoIMUMecanum extends LinearOpMode {
         telemetry.addData("Time", "%.1f s", runtime.seconds());
         telemetry.addData("Heading", "%.1f deg", totalHeading);
         telemetry.addData("Launcher velocity", "%.0f", robot.getLauncherVelocity());
+        addLimelightTelemetry();
         telemetry.update();
     }
 }
